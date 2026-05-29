@@ -83,9 +83,9 @@ GROUP BY bucket, site_id, device_id, device_type, tag_id, unit
 WITH NO DATA;
 
 SELECT add_continuous_aggregate_policy('readings_1min',
-    start_offset      => INTERVAL '2 minutes',
-    end_offset        => INTERVAL '30 seconds',
-    schedule_interval => INTERVAL '30 seconds',
+    start_offset      => INTERVAL '3 minutes',
+    end_offset        => INTERVAL '1 minute',
+    schedule_interval => INTERVAL '1 minute',
     if_not_exists     => TRUE
 );
 
@@ -106,8 +106,8 @@ GROUP BY bucket, site_id, device_id, device_type, tag_id, unit
 WITH NO DATA;
 
 SELECT add_continuous_aggregate_policy('readings_1hour',
-    start_offset      => INTERVAL '2 hours',
-    end_offset        => INTERVAL '1 minute',
+    start_offset      => INTERVAL '3 hours',
+    end_offset        => INTERVAL '1 hour',
     schedule_interval => INTERVAL '1 minute',
     if_not_exists     => TRUE
 );
@@ -129,8 +129,8 @@ GROUP BY bucket, site_id, device_id, device_type, tag_id, unit
 WITH NO DATA;
 
 SELECT add_continuous_aggregate_policy('readings_1day',
-    start_offset      => INTERVAL '2 days',
-    end_offset        => INTERVAL '1 hour',
+    start_offset      => INTERVAL '3 days',
+    end_offset        => INTERVAL '1 day',
     schedule_interval => INTERVAL '1 hour',
     if_not_exists     => TRUE
 );
