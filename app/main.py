@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.api.routes import router
+from app.api.routes_analytics_density import router as analytics_density_router
 from app.db.session import init_schema
 
 logging.basicConfig(
@@ -95,6 +96,7 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix=settings.API_PREFIX)
+app.include_router(analytics_density_router, prefix=settings.API_PREFIX)
 
 
 @app.get("/")
