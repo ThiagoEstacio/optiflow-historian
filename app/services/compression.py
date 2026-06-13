@@ -149,15 +149,35 @@ class CompressionPipeline:
     Carrega configuração da tabela tag_compression_config do TimescaleDB.
     """
 
-    def __init__(self, default_deadband: float, default_sdt: float):
+    def __init__(self, default_deadband: float, default_sdt: float, heartbeat_s: float = 60.0):
         self.deadband = DeadbandFilter(default_deadband)
         self.sdt      = SwingingDoor(default_sdt)
+        # Heartbeat de nível de pipeline: garante ao menos 1 gravação por tag a
+        # cada heartbeat_s, mesmo em regime estacionário. Sem isto, o SwingingDoor
+        # veta o heartbeat do DeadbandFilter e a tag "some" do historian — o painel
+        # passa a indicar "sem dado recente" apesar do pipeline saudável.
+        self._heartbeat_s = heartbeat_s
+        self._last_written_ts: dict[str, datetime] = {}
 
     def configure_tag(self, tag_key: str, deadband: float, sdt_deviation: float) -> None:
         self.deadband.configure(tag_key, deadband)
         self.sdt.configure(tag_key, sdt_deviation)
 
     def should_write(self, tag_key: str, ts: datetime, value: float) -> bool:
+        last = self._last_written_ts.get(tag_key)
+        heartbeat_due = last is not None and (ts - last).total_seconds() >= self._heartbeat_s
+
+        # O heartbeat fura ambos os filtros (mas alimenta seus estados p/ não
+        # disparar uma gravação extra logo em seguida).
+        if heartbeat_due:
+            self.deadband.should_write(tag_key, ts, value)
+            self.sdt.should_write(tag_key, ts, value)
+            self._last_written_ts[tag_key] = ts
+            return True
+
         if not self.deadband.should_write(tag_key, ts, value):
             return False
-        return self.sdt.should_write(tag_key, ts, value)
+        if not self.sdt.should_write(tag_key, ts, value):
+            return False
+        self._last_written_ts[tag_key] = ts
+        return True
