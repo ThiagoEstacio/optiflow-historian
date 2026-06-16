@@ -12,6 +12,9 @@ Compatibilidade: OPERA lê do mesmo TimescaleDB — upgrade zero-friction.
 """
 import asyncio
 import logging
+import os
+import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -33,6 +36,30 @@ log = logging.getLogger(__name__)
 _writer_task:   asyncio.Task | None = None
 _exporter_task: asyncio.Task | None = None
 _writer = None
+
+# Watchdog-timer de software: detecta hang do event loop e força restart.
+_WATCHDOG_STUCK_S = float(os.getenv("WATCHDOG_STUCK_S", "30"))
+_LIVENESS = {"ts": time.monotonic()}
+
+
+async def _liveness_beat() -> None:
+    while True:
+        _LIVENESS["ts"] = time.monotonic()
+        await asyncio.sleep(2.0)
+
+
+def _start_loop_watchdog() -> None:
+    """Thread de SO que mata o processo se o event loop travar -> Docker
+    reinicia. Mesmo padrão do gateway: hang silencioso vira restart rápido."""
+    def _run() -> None:
+        while True:
+            time.sleep(5.0)
+            lag = time.monotonic() - _LIVENESS["ts"]
+            if lag > _WATCHDOG_STUCK_S:
+                log.critical("historian.loop_stuck lag=%.1fs — os._exit(1) p/ Docker reiniciar", lag)
+                os._exit(1)
+    threading.Thread(target=_run, name="loop-watchdog", daemon=True).start()
+    log.info("historian.loop_watchdog_armado stuck_after=%.0fs", _WATCHDOG_STUCK_S)
 
 
 @asynccontextmanager
@@ -56,6 +83,10 @@ async def lifespan(app: FastAPI):
 
     _writer_task = asyncio.create_task(_writer.run(), name="historian-writer")
     log.info("historian.writer_started")
+
+    # Watchdog interno: hang do event loop -> os._exit -> Docker reinicia.
+    asyncio.create_task(_liveness_beat(), name="liveness")
+    _start_loop_watchdog()
 
     exporter = ParquetExporter(settings.PARQUET_OUTPUT_DIR, settings.PARQUET_EXPORT_DAYS)
     _exporter_task = asyncio.create_task(
