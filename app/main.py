@@ -38,7 +38,7 @@ _exporter_task: asyncio.Task | None = None
 _writer = None
 
 # Watchdog-timer de software: detecta hang do event loop e força restart.
-_WATCHDOG_STUCK_S = float(os.getenv("WATCHDOG_STUCK_S", "30"))
+_WATCHDOG_STUCK_S = float(os.getenv("WATCHDOG_STUCK_S", "0"))
 _LIVENESS = {"ts": time.monotonic()}
 
 
@@ -51,6 +51,10 @@ async def _liveness_beat() -> None:
 def _start_loop_watchdog() -> None:
     """Thread de SO que mata o processo se o event loop travar -> Docker
     reinicia. Mesmo padrão do gateway: hang silencioso vira restart rápido."""
+    if _WATCHDOG_STUCK_S <= 0:
+        log.info("historian.loop_watchdog_disabled")
+        return
+
     def _run() -> None:
         while True:
             time.sleep(5.0)
@@ -139,7 +143,17 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return JSONResponse({"status": "healthy", "version": settings.APP_VERSION})
+    stats = _writer.stats if _writer else {}
+    live = bool(stats.get("live"))
+    return JSONResponse(
+        {
+            "status": "healthy" if live else "degraded",
+            "version": settings.APP_VERSION,
+            "live": live,
+            "writer": stats,
+        },
+        status_code=200 if live else 503,
+    )
 
 
 @app.get("/stats")
