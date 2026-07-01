@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     # Override per tag via DEADBAND_CONFIG env as JSON: {"VRP-001.pj": 0.05}
     DEFAULT_DEADBAND: float = 0.0    # 0 = desabilitado, usa só swinging door
     DEFAULT_SDT_DEVIATION: float = 0.5  # % do span configurável por tag
+    HISTORIAN_HEARTBEAT_S: float = 15.0
 
     # Retention
     HOT_RETENTION_DAYS: int = 365

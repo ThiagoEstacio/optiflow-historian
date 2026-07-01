@@ -33,6 +33,7 @@ class HistorianWriter:
         self._compression = CompressionPipeline(
             default_deadband=settings.DEFAULT_DEADBAND,
             default_sdt=settings.DEFAULT_SDT_DEVIATION,
+            heartbeat_s=settings.HISTORIAN_HEARTBEAT_S,
         )
         self._written = 0
         self._dropped = 0
@@ -174,8 +175,6 @@ class HistorianWriter:
 # ─── helpers ─────────────────────────────────────────────────────────────────
 
 def _parse_fields(fields: dict[str, str]) -> dict[str, Any] | None:
-    if fields.get("quality") == "bad":
-        return None
     try:
         return {
             "ts":          datetime.fromisoformat(fields["ts"]),
@@ -212,9 +211,15 @@ async def _bulk_insert(points: list[dict]) -> bool:
     sql = text("""
         INSERT INTO process_readings
             (ts, site_id, device_id, device_type, tag_id, value, quality, unit, protocol)
-        VALUES
-            (:ts, :site_id, :device_id, :device_type, :tag_id, :value, :quality, :unit, :protocol)
-        ON CONFLICT DO NOTHING
+        SELECT
+            :ts, :site_id, :device_id, :device_type, :tag_id, :value, :quality, :unit, :protocol
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM process_readings
+            WHERE ts = :ts
+              AND device_id = :device_id
+              AND tag_id = :tag_id
+        )
     """)
     try:
         async with AsyncSessionLocal() as session:

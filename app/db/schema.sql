@@ -35,6 +35,19 @@ CREATE INDEX IF NOT EXISTS idx_readings_site_ts
 CREATE INDEX IF NOT EXISTS idx_readings_type_ts
     ON process_readings (device_type, ts DESC);
 
+-- Redis Streams entrega pelo menos uma vez; em restart/replay o mesmo ponto pode
+-- reaparecer. No startup limpamos a janela operacional recente, que é a usada
+-- por telas e certificações. Deduplicação histórica pesada não deve travar a
+-- inicialização porque chunks antigos podem estar comprimidos pelo TimescaleDB.
+DELETE FROM process_readings a
+USING process_readings b
+WHERE a.ctid < b.ctid
+  AND a.ts = b.ts
+  AND a.device_id = b.device_id
+  AND a.tag_id = b.tag_id
+  AND a.ts > NOW() - INTERVAL '30 minutes'
+  AND b.ts > NOW() - INTERVAL '30 minutes';
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Compressão nativa (colunar) — ativa após 7 dias
 -- compress_segmentby agrupa por device+tag dentro do chunk comprimido
